@@ -1,0 +1,5 @@
+label: add r1, r2, r3; comment here
+add r1, r2, r3 ;comment here
+add r1,r2,r3
+;comment here \n
+label                               :                      add r1,             r2; asdfdsfasdf ds fds fasdf
