@@ -1,60 +1,141 @@
-#include <stdlib.h>
+#include <assert.h>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <iostream>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+#include <vector>
 
-const struct Opcode
-{
-    const char *literal;
-    const u_int8_t code;
+// General syntax
+//<opcode>{<cond>}{S} <Rd>, <Rn>, <shifter_operand>
+
+struct LexerState {
+  FILE *program;
+  char current_char = 0x00;
+
+  char next_char() { return fgetc(this->program); }
 };
 
-const Opcode ADD = Opcode{"ADD", 0x00};
-const Opcode ADDS = Opcode{"ADDS", 0x01};
-const Opcode SUB = Opcode{"SUB", 0x02};
-const Opcode SUBS = Opcode{"SUBS", 0x03};
+namespace Lexer {
+LexerState *init(FILE *program) {
 
-const Opcode AND = Opcode{"AND", 0x20};
-const Opcode ANDS = Opcode{"ANDS", 0x21};
-const Opcode ORR = Opcode{"ORR", 0x22};
-const Opcode ORRS = Opcode{"ORRS", 0x23};
-const Opcode EOR = Opcode{"EOR", 0x24};
-const Opcode EORS = Opcode{"EORS", 0x25};
-const Opcode BIC = Opcode{"BIC", 0x26};
-const Opcode BICS = Opcode{"BICS", 0x27};
+  LexerState *lex_state = (LexerState *)malloc(sizeof(LexerState));
 
-const Opcode LOAD = Opcode{"LOAD", 0x40};
-const Opcode STORE = Opcode{"STORE", 0x41};
+  lex_state->program = program;
+  lex_state->current_char = lex_state->next_char();
 
-char *nextToken(char *s, int len, int lastIndex)
-{
-    uint i = lastIndex;
-
-    // skip  all spaces
-    while (s[i] == ' ')
-    {
-        i++;
-    }
-
-    if (s[i] == '\n')
-        return nullptr;
-
-    uint8_t tokenLen = 0;
-    uint8_t startIndex = i;
-    for (i; i < len; i++)
-    {
-        tokenLen++;
-    }
-
-    char *token = (char *)malloc(sizeof(char) * tokenLen);
-
-    token = s + startIndex;
-
-    return token;
+  return lex_state;
 }
 
-int main()
-{
+using NextCharCallback = std::function<char()>;
 
-    char test[] = "ADD R1, R2, R3";
+// skip tabs and spaces
+char skip_spaces(NextCharCallback next_char) {
+  char ch;
+  do {
+    ch = next_char();
+  } while (ch == ' ' || ch == 0x09);
+  return ch;
+}
 
-    return 0;
+void skip_comment(NextCharCallback next_char) {
+  while (next_char() != '\n') {
+  }
+}
+
+std::string scan_ident(char init_char, NextCharCallback next_char) {
+  char ch = init_char;
+  std::string ident = "";
+
+  while ((65 <= ch && ch <= 90) || (97 <= ch && ch <= 122) || ch == '_' ||
+         (48 <= ch && ch <= 57)) {
+    ident.push_back(ch);
+    ch = next_char();
+  }
+
+  return ident;
+}
+
+std::string next_token(LexerState *state) {
+
+  char ch = state->current_char;
+
+  auto wrap_next_char = [&state]() {
+    char ch = state->next_char();
+    state->current_char = ch;
+    return ch;
+  };
+
+  // first char a-z or A-B or _
+  if ((65 <= ch && ch <= 90) || (97 <= ch && ch <= 122) || ch == '_') {
+    return scan_ident(ch, wrap_next_char);
+
+    // space or tab
+  } else if (ch == ' ' || ch == 0x09) {
+    skip_spaces(wrap_next_char);
+    return next_token(state);
+  } else {
+    switch (ch) {
+    case ':':
+    case ',':
+    case '\n':
+      wrap_next_char();
+      return {ch};
+    case ';':
+      skip_comment(wrap_next_char);
+      return ";";
+    default:
+      return "NULL";
+    }
+  }
+}
+
+} // namespace Lexer
+
+int main(int arg_count, char **args) {
+
+  char *program_file_path = args[1];
+
+  FILE *ftxt = fopen(program_file_path, "r");
+
+  if (ftxt == NULL) {
+    std::cout << "Unable to access file at path: " << program_file_path << std::endl;
+    assert(0);
+  }
+
+  LexerState *lex_state = Lexer::init(ftxt);
+
+  auto wrap_next_token = [&lex_state]() {
+    return Lexer::next_token(lex_state);
+  };
+
+  std::vector<std::string> test_cases = {
+      "label", ":",   "add", "r1", ",",  "r2", ",",  "r3", ";",
+      "\n",    "add", "r1",  ",",  "r2", ",",  "r3", ";",  "\n",
+      "add",   "r1",  ",",   "r2", ",",  "r3", "\n", ";",  "\n",
+      "label", ":",   "add", "r1", ",",  "r2", ";",  "\n"};
+
+  for (std::string t_case : test_cases) {
+    std::string token = wrap_next_token();
+
+    if (t_case != token) {
+      std::string err_msg = "Expected this: ";
+      err_msg.append("\"");
+      err_msg.append(t_case);
+      err_msg.append("\"");
+      err_msg.append("\n");
+      err_msg.append("But instead got this: ");
+      err_msg.append("\"");
+      err_msg.append(token);
+      err_msg.append("\"");
+      err_msg.append("\n");
+      err_msg.append("\n");
+      perror(err_msg.c_str());
+    }
+  }
+
+  return 0;
 }
